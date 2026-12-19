@@ -77,4 +77,4 @@ The first suite is [SingleStepTests](https://github.com/SingleStepTests/z80), wi
 
 ## Who wrote it
 
-Claude Opus 5.5, Anthropic's AI model, wrote the code, the tests' runners and this README in Claude Code, at the request and under the direction of the repository's owner. It was written afresh and isn't a port of another emulator, but it rests on decades of work by the people who documented the Z80 and the Spectrum, and on the authors of the test suites above.
+Claude Opus 5.5, Anthropic's AI model, wrote the code, the tests' runners and this README in Claude Code, at the request and under the direction of markh (mark1010). It was written afresh and isn't a port of another emulator, but it rests on decades of work by the people who documented the Z80 and the Spectrum, and on the authors of the test suites above.

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZX Spectrum in Rattle</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 16px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: #141416; color: #d8d8dc; font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+  }
+  canvas {
+    display: block; width: min(100%, calc((100vh - 185px) * 1.25), 1280px);
+    image-rendering: pixelated; background: #000; border-radius: 4px;
+  }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; }
+  button {
+    font: inherit; color: inherit; background: #2a2a2f; border: 1px solid #45454d;
+    border-radius: 4px; padding: 4px 12px; cursor: pointer;
+  }
+  button:hover { background: #36363d; }
+  button:focus-visible { outline: 2px solid #00d7d7; outline-offset: 2px; }
+  #status { min-width: 11em; font-variant-numeric: tabular-nums; }
+  kbd { font: 12px Consolas, monospace; border: 1px solid #45454d; border-radius: 3px; padding: 1px 5px; }
+  p { margin: 0; text-align: center; color: #a5a5ad; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="320" height="256" aria-label="The Spectrum's screen"></canvas>
+<div class="bar">
+  <button id="open">Open a game</button>
+  <input id="picker" type="file" accept=".tap,.sna" hidden>
+  <button id="reset">Reset</button>
+  <button id="sound" aria-pressed="true">Sound: on</button>
+  <button id="full">Full screen</button>
+  <span id="status" role="status">Connecting…</span>
+</div>
+<p><kbd>Shift</kbd> is Caps Shift, <kbd>Ctrl</kbd> is Symbol Shift, <kbd>Tab</kbd> is both, and
+  <kbd>Esc</kbd> is Break. Arrows, Backspace and punctuation work as they are.</p>
+<p id="note" role="status">You can also drop a .tap or .sna file here.</p>
+<script>
+const WIDTH = 320, HEIGHT = 256;
+// What a message is, as web.rs lists them.
+const PICTURE = 0, SOUND = 1;
+const KEY = 0, RESET = 1, FILES = { sna: 2, tap: 3 };
+const screen_ = document.getElementById('screen');
+const context = screen_.getContext('2d', { alpha: false });
+const status_ = document.getElementById('status');
+const note = document.getElementById('note'), picker = document.getElementById('picker');
+const image = context.createImageData(WIDTH, HEIGHT);
+const words = new Uint32Array(image.data.buffer);
+
+// Little-endian ABGR.
+const palette = Array.from({ length: 16 }, (_, colour) => {
+  const level = colour & 8 ? 0xFF : 0xD7;
+  const [red, green, blue] = [2, 4, 1].map(bit => (colour & bit ? level : 0));
+  return (0xFF000000 | (blue << 16) | (green << 8) | red) >>> 0;
+});
+
+// The eight half rows of the keyboard, each from its outer key inwards.
+const key = {};
+['^zxcv', 'asdfg', 'qwert', '12345', '09876', 'poiuy', '\nlkjh', ' #mnb'].forEach((row, r) =>
+  [...row].forEach((name, bit) => { key[name] = r * 8 + bit; }));
+const CAPS = key['^'], SYMBOL = key['#'];
+
+const byCode = {
+  Enter: [key['\n']], NumpadEnter: [key['\n']], Space: [key[' ']],
+  ShiftLeft: [CAPS], ShiftRight: [CAPS], ControlLeft: [SYMBOL], ControlRight: [SYMBOL],
+  Backspace: [CAPS, key['0']], Escape: [CAPS, key[' ']], Tab: [CAPS, SYMBOL],
+  CapsLock: [CAPS, key['2']],
+  ArrowLeft: [CAPS, key['5']], ArrowDown: [CAPS, key['6']],
+  ArrowUp: [CAPS, key['7']], ArrowRight: [CAPS, key['8']],
+};
+for (const letter of 'abcdefghijklmnopqrstuvwxyz') byCode['Key' + letter.toUpperCase()] = [key[letter]];
+for (const digit of '0123456789') byCode['Digit' + digit] = byCode['Numpad' + digit] = [key[digit]];
+// What the PC's punctuation is on the Spectrum, with Symbol Shift.
+const symbols = {
+  '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '&': '6', "'": '7', '(': '8', ')': '9',
+  '_': '0', '<': 'r', '>': 't', ';': 'o', '"': 'p', '^': 'h', '-': 'j', '+': 'k', '=': 'l',
+  ':': 'z', '£': 'x', '?': 'c', '/': 'v', '*': 'b', ',': 'n', '.': 'm',
+};
+
+let socket = null, latest = null, held = new Map(), sent = new Set();
+window.stats = { pictures: 0, gaps: [], soundGaps: 0, sound: null };
+let lastArrival = 0, counted = 0, countedAt = performance.now();
+
+function send(kind, body = []) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(new Uint8Array([kind, ...body]));
+}
+
+async function open_(file) {
+  const kind = FILES[file.name.split('.').pop().toLowerCase()];
+  const body = new Uint8Array(await file.arrayBuffer());
+  const problem = !kind ? 'Only .tap and .sna files work so far.'
+    : kind === FILES.sna && body.length !== 49179 ? 'That isn\'t a 48K .sna file.'
+    : body.length >= 1 << 20 ? 'That file is too big.' : '';
+  note.textContent = problem || `Loaded ${file.name}`;
+  if (!problem) send(kind, body);
+}
+
+function update() {
+  const now = new Set();
+  let symbol = false;
+  for (const entry of held.values()) {
+    symbol ||= entry.symbol;
+    entry.keys.forEach(k => now.add(k));
+  }
+  // On a PC, Shift may only be there to reach the punctuation.
+  if (symbol) now.delete(CAPS);
+  for (const k of sent) if (!now.has(k)) send(KEY, [k, 0]);
+  for (const k of now) if (!sent.has(k)) send(KEY, [k, 1]);
+  sent = now;
+}
+
+addEventListener('keydown', event => {
+  if (event.metaKey || event.altKey && !event.getModifierState('AltGraph')) return;
+  const onButton = event.target instanceof HTMLButtonElement;
+  if (onButton && ['Enter', 'Space', 'Tab'].includes(event.code)) return;
+  const symbol = !event.ctrlKey && Object.hasOwn(symbols, event.key);
+  const keys = symbol ? [SYMBOL, key[symbols[event.key]]] : byCode[event.code];
+  if (!keys) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  held.set(event.code, { keys, symbol });
+  update();
+});
+addEventListener('keyup', event => { if (held.delete(event.code)) { event.preventDefault(); update(); } });
+addEventListener('blur', () => { held.clear(); update(); });
+
+// Sound. The worklet keeps about 60 ms in hand, and plays a touch faster or slower to stay there.
+const worklet = `
+const TARGET = 2880;
+registerProcessor('beeper', class extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.ring = new Float32Array(1 << 16);
+    this.read = 0; this.write = 0; this.smooth = TARGET; this.playing = false;
+    this.last = 0; this.before = 0; this.out = 0; this.gaps = 0;
+    this.port.onmessage = ({ data }) => {
+      for (const sample of data) this.ring[this.write++ & 0xFFFF] = sample / 32768;
+      if (this.write - this.read > 4 * TARGET) { this.read = this.write - TARGET; this.smooth = TARGET; }
+    };
+  }
+  process(_, [[left, right]]) {
+    const held = this.write - this.read;
+    if (!this.playing && held >= TARGET) { this.playing = true; this.smooth = held; }
+    this.smooth += (held - this.smooth) * 0.02;
+    const pull = (this.smooth - TARGET) / TARGET;
+    const speed = 1 + Math.max(-0.01, Math.min(0.01, pull * 0.01));
+    for (let i = 0; i < left.length; i++) {
+      if (this.playing && this.write - this.read < 2) {
+        this.playing = false; this.port.postMessage(++this.gaps);
+      }
+      if (this.playing) {
+        const whole = Math.floor(this.read), part = this.read - whole;
+        const one = this.ring[whole & 0xFFFF], two = this.ring[(whole + 1) & 0xFFFF];
+        this.last = one + (two - one) * part;
+        this.read += speed;
+      }
+      // A real speaker doesn't hear a steady level, so take it out.
+      this.out = this.last - this.before + 0.997 * this.out;
+      this.before = this.last;
+      left[i] = this.out;
+      if (right) right[i] = this.out;
+    }
+    return true;
+  }
+});`;
+let audio = null, node = null, wanted = true;
+async function startSound() {
+  // A browser only allows sound once the person has done something on the page.
+  if (audio) { if (audio.state === 'suspended' && wanted) audio.resume(); return; }
+  audio = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+  const url = URL.createObjectURL(new Blob([worklet], { type: 'text/javascript' }));
+  await audio.audioWorklet.addModule(url);
+  URL.revokeObjectURL(url);
+  node = new AudioWorkletNode(audio, 'beeper', { numberOfInputs: 0, outputChannelCount: [2] });
+  node.port.onmessage = event => { stats.soundGaps = event.data; };
+  const volume = new GainNode(audio, { gain: 0.5 });
+  node.connect(volume).connect(audio.destination);
+}
+function hear(samples) {
+  stats.sound = samples;
+  if (node && audio.state === 'running') node.port.postMessage(samples);
+}
+addEventListener('keydown', startSound);
+addEventListener('pointerdown', startSound);
+document.getElementById('sound').onclick = event => {
+  wanted = !wanted;
+  event.target.textContent = `Sound: ${wanted ? 'on' : 'off'}`;
+  event.target.setAttribute('aria-pressed', wanted);
+  if (audio) wanted ? audio.resume() : audio.suspend();
+  event.target.blur();
+};
+
+function connect() {
+  socket = new WebSocket(`ws://${location.host}/play`);
+  socket.binaryType = 'arraybuffer';
+  socket.onopen = () => { sent = new Set(); lastArrival = 0; };
+  socket.onmessage = event => {
+    const bytes = new Uint8Array(event.data);
+    if (bytes[0] === SOUND) { hear(new Uint16Array(event.data.slice(1))); return; }
+    latest = bytes.subarray(1);
+    const now = performance.now();
+    stats.pictures++;
+    if (lastArrival) { stats.gaps.push(now - lastArrival); if (stats.gaps.length > 3000) stats.gaps.shift(); }
+    lastArrival = now;
+    counted++;
+    if (now - countedAt >= 1000) {
+      status_.textContent = `${(counted * 1000 / (now - countedAt)).toFixed(0)} frames a second`;
+      counted = 0; countedAt = now;
+    }
+  };
+  socket.onclose = () => {
+    status_.textContent = 'Not connected. Is it running?';
+    setTimeout(connect, 1000);
+  };
+}
+
+function draw() {
+  if (latest) {
+    for (let i = 0; i < latest.length; i++) {
+      words[i * 2] = palette[latest[i] >> 4];
+      words[i * 2 + 1] = palette[latest[i] & 15];
+    }
+    context.putImageData(image, 0, 0);
+    latest = null;
+  }
+  requestAnimationFrame(draw);
+}
+
+document.getElementById('reset').onclick = event => { send(RESET); note.textContent = ''; event.target.blur(); };
+document.getElementById('full').onclick = event => { screen_.requestFullscreen(); event.target.blur(); };
+document.getElementById('open').onclick = event => { picker.click(); event.target.blur(); };
+picker.onchange = () => { if (picker.files[0]) open_(picker.files[0]); picker.value = ''; };
+addEventListener('dragover', event => event.preventDefault());
+addEventListener('drop', event => {
+  event.preventDefault();
+  if (event.dataTransfer.files[0]) open_(event.dataTransfer.files[0]);
+});
+connect();
+draw();
+</script>
+</body>
+</html>

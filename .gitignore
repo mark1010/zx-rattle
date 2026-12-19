@@ -1,0 +1,14 @@
+# The ROM and the games belong to other people. See the README for where to get them.
+/roms/
+/games/
+*.rom
+*.sna
+*.tap
+*.tzx
+*.z80
+
+# tools/get_tests.sh downloads these.
+/tests/
+
+# What the program writes
+/out/

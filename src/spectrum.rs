@@ -39,6 +39,8 @@ pub struct Ula {
     pub keys: [u8; 8],
     pub border: u8,
     pub beeper: Beeper,
+    /// A Kempston joystick, if one is plugged in: right, left, down, up and fire from bit 0 up.
+    pub joystick: Option<u8>,
     /// The picture as colour numbers from 0 to 15, a row at a time.
     pixels: Vec<u8>,
     /// When this frame started.
@@ -86,6 +88,7 @@ impl Ula {
             keys: [0x1F; 8],
             border: 7,
             beeper: Beeper::new(),
+            joystick: None,
             pixels: vec![7u8; WIDTH * HEIGHT],
             start: 0,
             fetched: 0,
@@ -194,6 +197,12 @@ impl Bus for Ula {
 
     fn input(&mut self, port: u16, time: u64) -> u8 {
         if port & 1 != 0 {
+            // The joystick's interface only looks at this bit of the port.
+            if port & 0x20 == 0 {
+                if let Some(directions) = self.joystick {
+                    return directions;
+                }
+            }
             // The processor looks in the last T-state of the cycle.
             return self.floating(time.wrapping_add(3));
         }

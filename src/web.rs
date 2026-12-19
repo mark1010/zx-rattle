@@ -10,6 +10,7 @@
 //! - 2: a .sna snapshot to run
 //! - 3: a .tap tape to load
 //! - 4: a .z80 snapshot to run
+//! - 5: a Kempston joystick, as whether it's plugged in and then its byte
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -203,10 +204,15 @@ fn obey(message: &[u8], machine: &mut Spectrum, keys: &mut Keys, rom: &[u8]) {
         keys.add(body[0], body[1] != 0);
         return;
     }
+    if kind == 5 && body.len() == 2 {
+        machine.ula.joystick = if body[0] != 0 { Some(body[1] & 0x1F) } else { None };
+        return;
+    }
     let mut fresh = match Spectrum::new(rom) {
         Some(fresh) => fresh,
         None => return,
     };
+    fresh.ula.joystick = machine.ula.joystick;
     let mut typed = Keys::new();
     if kind == 2 {
         if !files::load_snapshot(&mut fresh, body) {

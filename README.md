@@ -15,9 +15,10 @@ A 48K ZX Spectrum emulator written in [Rattle](https://github.com/anthropics/rat
 - The Z80, with its undocumented instructions, flags and timing
 - The screen at 50 frames a second, drawn as the beam moves, and the keyboard and beeper
 - Memory and port contention, and the floating bus, which Sidewize needs
+- A Kempston or Interface 2 joystick, from the arrow keys or a gamepad
 - `.tap` tapes that use the ROM's own loader, and 48K `.sna` and `.z80` snapshots
 
-It doesn't have joysticks or tapes with their own loaders. Changes to the border within a frame show, but their exact place hasn't been checked.
+It doesn't load tapes that have their own loaders. Changes to the border within a frame show, but their exact place hasn't been checked.
 
 ## What is proved
 
@@ -70,6 +71,8 @@ Run `play.cmd`, open <http://localhost:4848/>, and drop a game on the page. Only
 
 Arrows, Backspace and punctuation work as they are.
 
+The Joystick button switches between none, a Kempston and an Interface 2. With one on, the arrows move it and right Ctrl or right Alt fires. A gamepad's stick, cross and buttons work too. Leave it off unless the game wants it.
+
 ## Testing
 
 ```powershell
@@ -80,7 +83,7 @@ wsl -d Ubuntu -u root -- bash tools/wsl.sh './zx cpm tests/zexall.com'
 
 The first suite is [SingleStepTests](https://github.com/SingleStepTests/z80), with 1,000 cases for each of 1,604 instruction sequences. The second is [ZEXALL](https://github.com/agn453/ZEXALL). Both pass.
 
-For the ULA's timing, it passes the 48K tests in Philip Kendall's fusetest and contention test, and Float48K reads the bytes that a [48K Spectrum's floating bus](https://sinclair.wiki.zxnet.co.uk/wiki/Floating_bus) should have. These programs are [listed here](https://github.com/redcode/ZXSpectrum/wiki/Tests), and load like games.
+For the ULA's timing, it passes Ramsoft's Floating Spy and the 48K tests in Philip Kendall's fusetest and contention test, and Float48K reads the bytes that a [48K Spectrum's floating bus](https://sinclair.wiki.zxnet.co.uk/wiki/Floating_bus) should have. These programs are [listed here](https://github.com/redcode/ZXSpectrum/wiki/Tests), and load like games.
 
 The proved program was also given 2,000 damaged, random or made-up tapes and snapshots. It refused some and ran the rest, and never crashed.
 

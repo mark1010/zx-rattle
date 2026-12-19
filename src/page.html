@@ -35,6 +35,7 @@
   <button id="open">Open a game</button>
   <input id="picker" type="file" accept=".tap,.sna,.z80" hidden>
   <button id="reset">Reset</button>
+  <button id="joystick">Joystick: off</button>
   <button id="sound" aria-pressed="true">Sound: on</button>
   <button id="full">Full screen</button>
   <span id="status" role="status">Connecting…</span>
@@ -46,7 +47,7 @@
 const WIDTH = 320, HEIGHT = 256;
 // What a message is, as web.rs lists them.
 const PICTURE = 0, SOUND = 1;
-const KEY = 0, RESET = 1, FILES = { sna: 2, tap: 3, z80: 4 };
+const KEY = 0, RESET = 1, JOYSTICK = 5, FILES = { sna: 2, tap: 3, z80: 4 };
 const screen_ = document.getElementById('screen');
 const context = screen_.getContext('2d', { alpha: false });
 const status_ = document.getElementById('status');
@@ -84,6 +85,16 @@ const symbols = {
   ':': 'z', '£': 'x', '?': 'c', '/': 'v', '*': 'b', ',': 'n', '.': 'm',
 };
 
+// The joystick's directions, by their bits in a Kempston's byte.
+const RIGHT = 1, LEFT = 2, DOWN = 4, UP = 8, FIRE = 16;
+const stickByCode = {
+  ArrowRight: RIGHT, ArrowLeft: LEFT, ArrowDown: DOWN, ArrowUp: UP, ControlRight: FIRE, AltRight: FIRE,
+};
+// Interface 2's first joystick presses these keys.
+const stickKeys = [[LEFT, '6'], [RIGHT, '7'], [DOWN, '8'], [UP, '9'], [FIRE, '0']];
+const STICKS = ['off', 'Kempston', 'Interface 2'];
+let stick = 0, stickHeld = new Set(), pad = 0, stickSent = '', control = 0;
+
 let socket = null, latest = null, held = new Map(), sent = new Set();
 window.stats = { pictures: 0, gaps: [], soundGaps: 0, sound: null };
 let lastArrival = 0, counted = 0, countedAt = performance.now();
@@ -109,6 +120,10 @@ function update() {
     symbol ||= entry.symbol;
     entry.keys.forEach(k => now.add(k));
   }
+  if (STICKS[stick] === 'Interface 2') {
+    const bits = directions();
+    for (const [bit, name] of stickKeys) if (bits & bit) now.add(key[name]);
+  }
   // On a PC, Shift may only be there to reach the punctuation.
   if (symbol) now.delete(CAPS);
   for (const k of sent) if (!now.has(k)) send(KEY, [k, 0]);
@@ -116,7 +131,51 @@ function update() {
   sent = now;
 }
 
+// What the arrows and the gamepad ask for together. A real stick can't go two opposite ways.
+function directions() {
+  let bits = pad;
+  for (const code of stickHeld) bits |= stickByCode[code];
+  for (const both of [LEFT | RIGHT, UP | DOWN]) if ((bits & both) === both) bits &= ~both;
+  return bits;
+}
+
+function moveStick() {
+  const state = STICKS[stick] === 'Kempston' ? [1, directions()] : [0, 0];
+  if (String(state) !== stickSent) { send(JOYSTICK, state); stickSent = String(state); }
+  update();
+}
+
+function readPad() {
+  let bits = 0;
+  if (stick) {
+    for (const found of navigator.getGamepads()) {
+      if (!found || !found.connected) continue;
+      const [x = 0, y = 0] = found.axes, down = n => found.buttons[n]?.pressed;
+      if (x > 0.5 || down(15)) bits |= RIGHT;
+      if (x < -0.5 || down(14)) bits |= LEFT;
+      if (y > 0.5 || down(13)) bits |= DOWN;
+      if (y < -0.5 || down(12)) bits |= UP;
+      if ([0, 1, 2, 3, 7].some(down)) bits |= FIRE;
+    }
+  }
+  if (bits !== pad) { pad = bits; moveStick(); }
+}
+
 addEventListener('keydown', event => {
+  if (stick && stickByCode[event.code]) {
+    event.preventDefault();
+    // Windows sends a left Ctrl just before the AltGr key.
+    if (event.code === 'AltRight') clearTimeout(control);
+    stickHeld.add(event.code);
+    moveStick();
+    return;
+  }
+  if (stick && event.code === 'ControlLeft') {
+    event.preventDefault();
+    if (event.repeat) return;
+    control = setTimeout(() => { held.set('ControlLeft', { keys: [SYMBOL], symbol: false }); update(); }, 20);
+    return;
+  }
   if (event.metaKey || event.altKey && !event.getModifierState('AltGraph')) return;
   const onButton = event.target instanceof HTMLButtonElement;
   if (onButton && ['Enter', 'Space', 'Tab'].includes(event.code)) return;
@@ -128,8 +187,12 @@ addEventListener('keydown', event => {
   held.set(event.code, { keys, symbol });
   update();
 });
+addEventListener('keyup', event => {
+  if (event.code === 'ControlLeft') clearTimeout(control);
+  if (stickHeld.delete(event.code)) { event.preventDefault(); moveStick(); }
+});
 addEventListener('keyup', event => { if (held.delete(event.code)) { event.preventDefault(); update(); } });
-addEventListener('blur', () => { held.clear(); update(); });
+addEventListener('blur', () => { clearTimeout(control); held.clear(); stickHeld.clear(); moveStick(); });
 
 // Sound. The worklet keeps about 60 ms in hand, and plays a touch faster or slower to stay there.
 const worklet = `
@@ -200,7 +263,7 @@ document.getElementById('sound').onclick = event => {
 function connect() {
   socket = new WebSocket(`ws://${location.host}/play`);
   socket.binaryType = 'arraybuffer';
-  socket.onopen = () => { sent = new Set(); lastArrival = 0; };
+  socket.onopen = () => { sent = new Set(); stickSent = ''; lastArrival = 0; moveStick(); };
   socket.onmessage = event => {
     const bytes = new Uint8Array(event.data);
     if (bytes[0] === SOUND) { hear(new Uint16Array(event.data.slice(1))); return; }
@@ -222,6 +285,7 @@ function connect() {
 }
 
 function draw() {
+  readPad();
   if (latest) {
     for (let i = 0; i < latest.length; i++) {
       words[i * 2] = palette[latest[i] >> 4];
@@ -233,6 +297,17 @@ function draw() {
   requestAnimationFrame(draw);
 }
 
+document.getElementById('joystick').onclick = event => {
+  stick = (stick + 1) % STICKS.length;
+  event.target.textContent = `Joystick: ${STICKS[stick]}`;
+  note.textContent = stick ? 'The arrows or a gamepad move the joystick. Right Ctrl, right Alt or a button fires.' : '';
+  stickHeld.clear();
+  moveStick();
+  event.target.blur();
+};
+addEventListener('gamepadconnected', () => {
+  if (!stick) note.textContent = 'Found a gamepad. Switch the joystick on to use it.';
+});
 document.getElementById('reset').onclick = event => { send(RESET); note.textContent = ''; event.target.blur(); };
 document.getElementById('full').onclick = event => { screen_.requestFullscreen(); event.target.blur(); };
 document.getElementById('open').onclick = event => { picker.click(); event.target.blur(); };

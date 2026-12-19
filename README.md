@@ -62,7 +62,7 @@ Then put a 48K Spectrum ROM, which is 16,384 bytes, at `roms/48.rom`. It's Amstr
 
 The first build also checks the proofs of Rattle's own library. That took 7 minutes on a Ryzen 9 5900HX with 15 GB of memory for WSL. After that, a build takes well under a minute.
 
-Run `play.cmd`, open <http://localhost:4848/>, and drop a game on the page. Only this computer can connect. To start, try `intro/intro.tap`, which is ours. Refreshing the page restarts the Spectrum.
+Run `play.cmd`, open <http://localhost:4848/>, and drop a game on the page. Only this computer can connect. To start, try `intro/intro.tap`, which is ours. Any key ends it. Refreshing the page restarts the Spectrum.
 
 | PC | Spectrum |
 |---|---|

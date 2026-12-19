@@ -330,7 +330,6 @@ words:  defb 11, 32, "written in", 0
         defb 4, 128, "A 48K Spectrum emulator,", 0
         defb 7, 136, "proved memory safe", 0
         defb 5, 152, "This intro is Z80 code", 0
-        defb 9, 176, "Press any key", 0
         defb 0
 
 count:  defb 0

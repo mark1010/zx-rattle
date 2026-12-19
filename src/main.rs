@@ -3,6 +3,7 @@
 mod beeper;
 mod checks;
 mod files;
+mod film;
 mod keys;
 mod png;
 mod spectrum;
@@ -20,6 +21,8 @@ const USAGE: &str = "usage: zx serve ROM PORT           play in a browser on thi
                                   load a tape, run for FRAMES more, and save both
        zx snap ROM GAME FRAMES OUT.png
                                   run a .sna or .z80 snapshot for FRAMES and save the screen
+       zx film ROM SCRIPT PICTURES SOUND
+                                  play from a script and save it, as src/film.rs says
        zx steps TESTS.bin          check each instruction
        zx cpm PROGRAM.com         run ZEXDOC or ZEXALL
        zx boot ROM FRAMES OUT.png run for FRAMES fiftieths of a second and save the screen";
@@ -105,6 +108,10 @@ fn run(args: &[String]) -> Result<bool, String> {
         Ok(true)
     } else if command == "snap" && args.len() == 6 {
         snap(args)?;
+        Ok(true)
+    } else if command == "film" && args.len() == 6 {
+        let script = String::from_utf8_lossy(&file(&args[3])?).to_string();
+        film::film(&file(&args[2])?, &script, &args[4], &args[5])?;
         Ok(true)
     } else if command == "serve" && args.len() == 4 {
         serve(&args[2], &args[3])?;

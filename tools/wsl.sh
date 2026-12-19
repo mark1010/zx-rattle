@@ -12,7 +12,7 @@ set -euo pipefail
 PROJECT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=/home/rattle/zx-rattle
 mkdir -p "$WORK/out"
-for part in src roms tests games MODULE.bazel BUILD.bazel .bazelversion; do
+for part in src roms tests games intro MODULE.bazel BUILD.bazel .bazelversion; do
   rm -rf "${WORK:?}/$part"
   if [ -e "$PROJECT/$part" ]; then cp -r "$PROJECT/$part" "$WORK/$part"; fi
 done

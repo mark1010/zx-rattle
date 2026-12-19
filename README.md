@@ -4,6 +4,8 @@ A 48K ZX Spectrum emulator written in [Rattle](https://github.com/anthropics/rat
 
 **Rattle proves the whole emulator memory safe** each time it's built, down to the executable, and without a handwritten proof. See [what that means](#what-is-proved) and what it doesn't.
 
+![The intro, with rainbow bars in the border around its title](docs/intro.png)
+
 ![Cyclone, running in the emulator's page in a browser](docs/cyclone.png)
 
 *Cyclone © Vortex Software. It isn't included, but you can get it from [World of Spectrum](https://worldofspectrum.org/archive/software/games/cyclone-vortex-software).*
@@ -60,7 +62,7 @@ Then put a 48K Spectrum ROM, which is 16,384 bytes, at `roms/48.rom`. It's Amstr
 
 The first build also checks the proofs of Rattle's own library. That took 7 minutes on a Ryzen 9 5900HX with 15 GB of memory for WSL. After that, a build takes well under a minute.
 
-Run `play.cmd`, open <http://localhost:4848/>, and drop a game on the page. Only this computer can connect. Refreshing the page restarts the Spectrum.
+Run `play.cmd`, open <http://localhost:4848/>, and drop a game on the page. Only this computer can connect. To start, try `intro/intro.tap`, which is ours. Refreshing the page restarts the Spectrum.
 
 | PC | Spectrum |
 |---|---|
@@ -99,6 +101,8 @@ The proved program was also given 2,000 damaged, random or made-up tapes and sna
 | `src/web.rs`, `src/page.html` | The server and its page |
 | `src/png.rs` | Screenshots |
 | `src/checks.rs` | The test runners |
+| `src/film.rs` | Plays from a script and saves the pictures and sound, to make a video from |
+| `intro/intro.asm` | A Spectrum intro in Z80 assembly. Build it with `pasmo --tapbas intro.asm intro.tap`. |
 | `tools/wsl.sh` | Builds, proves and runs it as an unprivileged user with the Windows drives hidden |
 
 ## Who wrote it

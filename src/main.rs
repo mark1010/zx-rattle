@@ -18,7 +18,8 @@ use spectrum::Spectrum;
 const USAGE: &str = "usage: zx serve ROM PORT           play in a browser on this computer
        zx tape ROM GAME.tap FRAMES OUT.png OUT.sna
                                   load a tape, run for FRAMES more, and save both
-       zx snap ROM GAME.sna FRAMES OUT.png
+       zx snap ROM GAME FRAMES OUT.png
+                                  run a .sna or .z80 snapshot for FRAMES and save the screen
        zx steps TESTS.bin          check each instruction
        zx cpm PROGRAM.com         run ZEXDOC or ZEXALL
        zx boot ROM FRAMES OUT.png run for FRAMES fiftieths of a second and save the screen";
@@ -30,12 +31,11 @@ fn boot(rom: &str, frames: &str, out: &str) -> Result<(), String> {
     for _ in 0..frames {
         machine.frame();
     }
-    let image = png::encode(&machine.picture(), spectrum::WIDTH, spectrum::HEIGHT, 2);
-    std::fs::write(out, &image).map_err(|error| format!("can't write the picture: {}", error))
+    picture(&machine, out)
 }
 
 fn picture(machine: &Spectrum, out: &str) -> Result<(), String> {
-    let image = png::encode(&machine.picture(), spectrum::WIDTH, spectrum::HEIGHT, 2);
+    let image = png::encode(machine.picture(), spectrum::WIDTH, spectrum::HEIGHT, 2);
     std::fs::write(out, &image).map_err(|error| format!("can't write the picture: {}", error))
 }
 
@@ -64,8 +64,14 @@ fn tape(args: &[String]) -> Result<(), String> {
 
 fn snap(args: &[String]) -> Result<(), String> {
     let mut machine = Spectrum::new(&file(&args[2])?).ok_or(String::from("bad ROM"))?;
-    if !files::load_snapshot(&mut machine, &file(&args[3])?) {
-        return Err(String::from("that isn't a 48K .sna file"));
+    let bytes = file(&args[3])?;
+    let good = if args[3].ends_with(".z80") {
+        files::load_z80(&mut machine, &bytes)
+    } else {
+        files::load_snapshot(&mut machine, &bytes)
+    };
+    if !good {
+        return Err(String::from("that isn't a 48K snapshot"));
     }
     let frames: u32 = args[4].parse().map_err(|_| String::from("FRAMES has to be a number"))?;
     for _ in 0..frames {

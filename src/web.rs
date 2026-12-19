@@ -9,6 +9,7 @@
 //! - 1: switch the machine off and on
 //! - 2: a .sna snapshot to run
 //! - 3: a .tap tape to load
+//! - 4: a .z80 snapshot to run
 
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -221,6 +222,10 @@ fn obey(message: &[u8], machine: &mut Spectrum, keys: &mut Keys, rom: &[u8]) {
                 typed.type_load();
             }
             None => return,
+        }
+    } else if kind == 4 {
+        if !files::load_z80(&mut fresh, body) {
+            return;
         }
     } else if kind != 1 {
         return;

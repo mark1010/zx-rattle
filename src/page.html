@@ -33,7 +33,7 @@
 <canvas id="screen" width="320" height="256" aria-label="The Spectrum's screen"></canvas>
 <div class="bar">
   <button id="open">Open a game</button>
-  <input id="picker" type="file" accept=".tap,.sna" hidden>
+  <input id="picker" type="file" accept=".tap,.sna,.z80" hidden>
   <button id="reset">Reset</button>
   <button id="sound" aria-pressed="true">Sound: on</button>
   <button id="full">Full screen</button>
@@ -41,12 +41,12 @@
 </div>
 <p><kbd>Shift</kbd> is Caps Shift, <kbd>Ctrl</kbd> is Symbol Shift, <kbd>Tab</kbd> is both, and
   <kbd>Esc</kbd> is Break. Arrows, Backspace and punctuation work as they are.</p>
-<p id="note" role="status">You can also drop a .tap or .sna file here.</p>
+<p id="note" role="status">You can also drop a .tap, .sna or .z80 file here.</p>
 <script>
 const WIDTH = 320, HEIGHT = 256;
 // What a message is, as web.rs lists them.
 const PICTURE = 0, SOUND = 1;
-const KEY = 0, RESET = 1, FILES = { sna: 2, tap: 3 };
+const KEY = 0, RESET = 1, FILES = { sna: 2, tap: 3, z80: 4 };
 const screen_ = document.getElementById('screen');
 const context = screen_.getContext('2d', { alpha: false });
 const status_ = document.getElementById('status');
@@ -95,7 +95,7 @@ function send(kind, body = []) {
 async function open_(file) {
   const kind = FILES[file.name.split('.').pop().toLowerCase()];
   const body = new Uint8Array(await file.arrayBuffer());
-  const problem = !kind ? 'Only .tap and .sna files work so far.'
+  const problem = !kind ? 'Only .tap, .sna and .z80 files work so far.'
     : kind === FILES.sna && body.length !== 49179 ? 'That isn\'t a 48K .sna file.'
     : body.length >= 1 << 20 ? 'That file is too big.' : '';
   note.textContent = problem || `Loaded ${file.name}`;

@@ -13,10 +13,11 @@ A 48K ZX Spectrum emulator written in [Rattle](https://github.com/anthropics/rat
 ## What works
 
 - The Z80, with its undocumented instructions, flags and timing
-- The screen at 50 frames a second, the keyboard and the beeper
-- `.tap` tapes that use the ROM's own loader, and 48K `.sna` snapshots
+- The screen at 50 frames a second, drawn as the beam moves, and the keyboard and beeper
+- Memory and port contention, and the floating bus, which Sidewize needs
+- `.tap` tapes that use the ROM's own loader, and 48K `.sna` and `.z80` snapshots
 
-It doesn't have memory contention, border effects within a frame, `.z80` files, joysticks or tapes with their own loaders.
+It doesn't have joysticks or tapes with their own loaders. Changes to the border within a frame show, but their exact place hasn't been checked.
 
 ## What is proved
 
@@ -79,14 +80,16 @@ wsl -d Ubuntu -u root -- bash tools/wsl.sh './zx cpm tests/zexall.com'
 
 The first suite is [SingleStepTests](https://github.com/SingleStepTests/z80), with 1,000 cases for each of 1,604 instruction sequences. The second is [ZEXALL](https://github.com/agn453/ZEXALL). Both pass.
 
-The proved program was also given 1,200 damaged, random or made-up tapes and snapshots. It refused some and ran the rest, and never crashed.
+For the ULA's timing, it passes the 48K tests in Philip Kendall's fusetest and contention test, and Float48K reads the bytes that a [48K Spectrum's floating bus](https://sinclair.wiki.zxnet.co.uk/wiki/Floating_bus) should have. These programs are [listed here](https://github.com/redcode/ZXSpectrum/wiki/Tests), and load like games.
+
+The proved program was also given 2,000 damaged, random or made-up tapes and snapshots. It refused some and ran the rest, and never crashed.
 
 ## The code
 
 | File | Contents |
 |---|---|
 | `src/z80.rs` | The processor |
-| `src/spectrum.rs` | Memory, ports and the picture |
+| `src/spectrum.rs` | Memory, ports, the ULA's timing and the picture |
 | `src/beeper.rs` | Sound |
 | `src/files.rs` | Tapes and snapshots |
 | `src/keys.rs` | Key presses, paced so that the ROM sees them |

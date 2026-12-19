@@ -1,4 +1,4 @@
-//! Tapes (.tap) and snapshots (.sna). The files come from anywhere, so nothing in them is trusted.
+//! Tapes (.tap) and snapshots (.sna and .z80). The files come from anywhere, so nothing in them is trusted.
 
 use crate::spectrum::{FRAME_STATES, Spectrum};
 use crate::z80::{CARRY, Index};
@@ -93,6 +93,18 @@ fn pop(machine: &mut Spectrum) -> u16 {
     first | (second << 8)
 }
 
+/// Clears what a snapshot doesn't say about the processor, and starts it at the frame's start.
+fn settle(machine: &mut Spectrum) {
+    let cpu = &mut machine.cpu;
+    cpu.q = 0;
+    cpu.wz = 0;
+    cpu.shielded = false;
+    cpu.loaded_iff2 = false;
+    cpu.halted = false;
+    cpu.prefix = Index::Hl;
+    cpu.time = machine.frames * FRAME_STATES;
+}
+
 /// Puts a 48K .sna snapshot into a machine, and says whether it was one.
 pub fn load_snapshot(machine: &mut Spectrum, bytes: &[u8]) -> bool {
     if bytes.len() != SNAPSHOT {
@@ -116,17 +128,122 @@ pub fn load_snapshot(machine: &mut Spectrum, bytes: &[u8]) -> bool {
     cpu.set_af(word(21));
     cpu.sp = word(23);
     cpu.mode = bytes[25] & 3;
-    cpu.q = 0;
-    cpu.wz = 0;
-    cpu.shielded = false;
-    cpu.loaded_iff2 = false;
-    cpu.halted = false;
-    cpu.prefix = Index::Hl;
-    cpu.time = machine.frames * FRAME_STATES;
+    settle(machine);
     machine.ula.border = bytes[26] & 7;
     machine.ula.memory[0x4000..0x10000].copy_from_slice(&bytes[27..SNAPSHOT]);
     // The program counter is on the stack.
     machine.cpu.pc = pop(machine);
+    true
+}
+
+/// Undoes the .z80 format's packing, in which ED ED, a count and a byte stand for a run of it.
+/// Returns `None` if that gives fewer than `size` bytes.
+fn unpack(bytes: &[u8], size: usize) -> Option<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut at = 0usize;
+    while out.len() < size && at < bytes.len() {
+        if bytes.len() - at >= 4 && bytes[at] == 0xED && bytes[at + 1] == 0xED {
+            for _ in 0..bytes[at + 2] {
+                if out.len() < size {
+                    out.push(bytes[at + 3]);
+                }
+            }
+            at += 4;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    if out.len() == size { Some(out) } else { None }
+}
+
+/// The 48K of memory in a .z80 file of version 2 or 3, which has it in 16K pages.
+fn paged_memory(bytes: &[u8], start: usize) -> Option<Vec<u8>> {
+    let mut memory = vec![0u8; 0xC000];
+    let mut found = [false; 3];
+    let mut at = start;
+    while at < bytes.len() {
+        if bytes.len() - at < 3 {
+            return None;
+        }
+        let length = (bytes[at] as usize) | ((bytes[at + 1] as usize) << 8);
+        let page = bytes[at + 2];
+        at += 3;
+        let packed = length != 0xFFFF;
+        let size = if packed { length } else { 0x4000 };
+        if bytes.len() - at < size {
+            return None;
+        }
+        let place = match page {
+            8 => 0usize,
+            4 => 1usize,
+            5 => 2usize,
+            _ => 3usize,
+        };
+        if place < 3 {
+            let part = &bytes[at..at + size];
+            let whole = if packed { unpack(part, 0x4000)? } else { part.to_vec() };
+            memory[place * 0x4000..(place + 1) * 0x4000].copy_from_slice(&whole);
+            found[place] = true;
+        }
+        at += size;
+    }
+    if found[0] && found[1] && found[2] { Some(memory) } else { None }
+}
+
+/// Puts a .z80 snapshot of a 48K machine into this one, and says whether it was one.
+pub fn load_z80(machine: &mut Spectrum, bytes: &[u8]) -> bool {
+    if bytes.len() < 35 {
+        return false;
+    }
+    let word = |at: usize| (bytes[at] as u16) | ((bytes[at + 1] as u16) << 8);
+    // Some old files have 255 here, which stands for 1.
+    let flags = if bytes[12] == 255 { 1 } else { bytes[12] };
+    let mut pc = word(6);
+    let memory = if pc != 0 {
+        if flags & 0x20 != 0 {
+            unpack(&bytes[30..], 0xC000)
+        } else if bytes.len() >= 30 + 0xC000 {
+            Some(bytes[30..30 + 0xC000].to_vec())
+        } else {
+            None
+        }
+    } else {
+        // Version 2 has 23 more bytes of header, and version 3 has 54 or 55.
+        let more = word(30) as usize;
+        let kind = bytes[34];
+        if more < 23 || !(kind < 2 || kind == 3 && more > 23) || bytes.len() < 32 + more {
+            return false;
+        }
+        pc = word(32);
+        paged_memory(bytes, 32 + more)
+    };
+    let memory = match memory {
+        Some(memory) => memory,
+        None => return false,
+    };
+    let cpu = &mut machine.cpu;
+    cpu.a = bytes[0];
+    cpu.f = bytes[1];
+    cpu.set_bc(word(2));
+    cpu.set_hl(word(4));
+    cpu.pc = pc;
+    cpu.sp = word(8);
+    cpu.i = bytes[10];
+    cpu.r = (bytes[11] & 0x7F) | ((flags & 1) << 7);
+    cpu.set_de(word(13));
+    cpu.other_bc = word(15);
+    cpu.other_de = word(17);
+    cpu.other_hl = word(19);
+    cpu.other_af = ((bytes[21] as u16) << 8) | (bytes[22] as u16);
+    cpu.iy = word(23);
+    cpu.ix = word(25);
+    cpu.iff1 = bytes[27] != 0;
+    cpu.iff2 = bytes[28] != 0;
+    cpu.mode = bytes[29] & 3;
+    settle(machine);
+    machine.ula.border = (flags >> 1) & 7;
+    machine.ula.memory[0x4000..0x10000].copy_from_slice(&memory);
     true
 }
 

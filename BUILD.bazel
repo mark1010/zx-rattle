@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Building this also proves it, and fails if any of it isn't proved.
+rattle_binary(
+    name = "zx",
+    const_eval = True,  # web.rs has a constant that calls the library.
+    o3 = True,
+    deps = ["@rattle//library/std"],
+)

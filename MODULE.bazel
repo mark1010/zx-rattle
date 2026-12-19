@@ -1,0 +1,7 @@
+"""The emulator, built with the Rattle source that lies beside its copy in WSL. See tools/wsl.sh."""
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../src/rattle",
+)

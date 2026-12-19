@@ -1,33 +1,37 @@
 #!/bin/bash
-# Builds and runs the emulator inside WSL, as the `rattle` user and with the Windows drives hidden,
-# since the Rattle compiler is an unofficial build.
+# Builds, proves and runs the emulator inside WSL, as the `rattle` user and with the Windows drives
+# hidden, since the Rattle compiler is an unofficial build.
 #
 # From PowerShell, in this folder:
 #   wsl -d Ubuntu -u root -- bash tools/wsl.sh 'COMMANDS'
 #
 # COMMANDS run in a Linux copy of this project, where the program is ./zx. Without any, this only
-# builds. Files that they leave in out/ are copied back here.
+# builds. Files that they leave in out/ are copied back here. The first build also checks the proofs
+# of Rattle's own logic and library, which takes a few minutes.
 set -euo pipefail
 PROJECT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=/home/rattle/zx-rattle
 mkdir -p "$WORK/out"
-for part in src roms tests games; do
+for part in src roms tests games MODULE.bazel BUILD.bazel .bazelversion; do
   rm -rf "${WORK:?}/$part"
-  if [ -d "$PROJECT/$part" ]; then cp -r "$PROJECT/$part" "$WORK/$part"; fi
+  if [ -e "$PROJECT/$part" ]; then cp -r "$PROJECT/$part" "$WORK/$part"; fi
 done
 chown -R rattle:rattle "$WORK"
 
 cat >/usr/local/lib/zx-inner.sh <<'EOF'
 set -euo pipefail
 cd /home/rattle/zx-rattle
-R=/home/rattle/src/rattle
-if [ ! -x zx ] || ! cmp -s <(cat src/*) built-from; then
-  libraries=$(for c in core os access heap global alloc std; do echo "$c=$R/bazel-bin/library/$c/$c.rti"; done)
+if [ ! -x zx ] || ! cmp -s <(cat src/* ./*.bazel) built-from; then
   rm -f zx
-  $R/build/rattle build --unproved -O3 --crate-name zx --output zx \
-    --library-crates core,os,access,heap,global,alloc,std $libraries zx=src/main.rs,core,std
-  cat src/* >built-from
-  echo "built zx"
+  # The server would outlive this script, and the next one couldn't use it.
+  trap 'bazel shutdown' EXIT
+  bazel build --noshow_progress //:zx 2>&1 | grep -v '^  bazel-bin/'
+  cp -L bazel-bin/zx zx
+  chmod u+w zx
+  cat src/* ./*.bazel >built-from
+  echo "built and proved zx"
+  bazel shutdown
+  trap - EXIT
 fi
 eval "$1"
 EOF

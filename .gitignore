@@ -12,3 +12,5 @@
 
 # What the program writes
 /out/
+/bazel-*
+/MODULE.bazel.lock

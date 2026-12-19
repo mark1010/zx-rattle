@@ -2,7 +2,13 @@
 
 A 48K ZX Spectrum emulator written in [Rattle](https://github.com/anthropics/rattle), a Rust-like language with proofs. The emulator is a Linux program that runs in WSL, and a page in your browser is its screen, keyboard and speaker.
 
-**No proofs are checked yet.** It's built with `--unproved`, so Rattle guarantees nothing about it. What it has is tests.
+**Rattle proves the whole emulator memory safe** each time it's built, down to the executable, and without a handwritten proof. See [what that means](#what-is-proved) and what it doesn't.
+
+![Cyclone, running in the emulator's page in a browser](docs/cyclone.png)
+
+*Cyclone © Vortex Software. It isn't included, but you can get it from [World of Spectrum](https://worldofspectrum.org/archive/software/games/cyclone-vortex-software).*
+
+![A BASIC program that prints "hello from rattle!" until the Spectrum asks whether to scroll](docs/basic.png)
 
 ## What works
 
@@ -11,6 +17,17 @@ A 48K ZX Spectrum emulator written in [Rattle](https://github.com/anthropics/rat
 - `.tap` tapes that use the ROM's own loader, and 48K `.sna` snapshots
 
 It doesn't have memory contention, border effects within a frame, `.z80` files, joysticks or tapes with their own loaders.
+
+## What is proved
+
+Building the emulator checks a proof that it has no undefined behaviour. If Rattle is right, then no game, key press or web request can make it read or write memory that it shouldn't. That covers the processor, the picture, the sound, the file loaders and the web server.
+
+- **It isn't proved to be a correct Spectrum.** The evidence for that is [the tests](#testing).
+- **It may still stop with an error.** Arithmetic that overflows or a bad index ends the program, but can't corrupt it.
+- **The page isn't covered.** It's ordinary JavaScript, in `src/page.html`.
+- **It rests on Rattle,** which is an unaudited research preview with [known holes](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md), and on the compiler described below.
+
+To see it refuse something, add an unchecked read through a raw pointer to any file in `src` and build again.
 
 ## Which Rattle this uses
 
@@ -22,7 +39,7 @@ Rattle is a research preview with no version numbers or official builds, so this
 | Compiler | An **unofficial** prebuilt one, from [suryarajendhran/rattle-builds](https://github.com/suryarajendhran/rattle-builds), release `rattle-3237c1496` |
 | Its archive | `rattle-x86_64-unknown-linux-musl.tar.gz`, SHA-256 `509ed75e6e466a3a7220822d75ddd119bac5bd3feea1ca69dd84c620b00d9859` |
 | The `rattle` executable | SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0` |
-| Standard library | Compiled from the source above with that compiler, by Bazel 9.3.1 |
+| Standard library | Compiled and proved from the source above with that compiler, by Bazel 9.3.1 |
 | System | Ubuntu 26.04.1 in WSL 2 |
 
 We didn't build the compiler ourselves, which takes hours and 32 GiB of memory. Rattle's build is meant to be reproducible, and on 19 December 2026 five other publishers listed the same hash for the executable. That suggests that it came from the public source, but it isn't proof. If you'd rather not trust it, follow [Rattle's instructions](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source) to build your own.
@@ -33,12 +50,13 @@ You need Windows with WSL 2 and a distribution named `Ubuntu`. The scripts expec
 
 - a user named `rattle`
 - Rattle's source in `/home/rattle/src`, at the commit above, with its compiler at `rattle/build/rattle`
-- Rattle's library, built from its `rattle` folder with
-  `bazel build --output_groups=code //library/{core,os,access,heap,global,alloc,std}`
+- [Bazelisk](https://github.com/bazelbuild/bazelisk), installed as `bazel`, and `gcc`
 
 Then put a 48K Spectrum ROM, which is 16,384 bytes, at `roms/48.rom`. It's Amstrad's copyright and isn't included here.
 
 ## Playing
+
+The first build also checks the proofs of Rattle's own library. That took 7 minutes on a Ryzen 9 5900HX with 15 GB of memory for WSL. After that, a build takes well under a minute.
 
 Run `play.cmd`, open <http://localhost:4848/>, and drop a game on the page. Only this computer can connect. Refreshing the page restarts the Spectrum.
 
@@ -61,6 +79,8 @@ wsl -d Ubuntu -u root -- bash tools/wsl.sh './zx cpm tests/zexall.com'
 
 The first suite is [SingleStepTests](https://github.com/SingleStepTests/z80), with 1,000 cases for each of 1,604 instruction sequences. The second is [ZEXALL](https://github.com/agn453/ZEXALL). Both pass.
 
+The proved program was also given 1,200 damaged, random or made-up tapes and snapshots. It refused some and ran the rest, and never crashed.
+
 ## The code
 
 | File | Contents |
@@ -73,7 +93,7 @@ The first suite is [SingleStepTests](https://github.com/SingleStepTests/z80), wi
 | `src/web.rs`, `src/page.html` | The server and its page |
 | `src/png.rs` | Screenshots |
 | `src/checks.rs` | The test runners |
-| `tools/wsl.sh` | Builds and runs it as an unprivileged user with the Windows drives hidden |
+| `tools/wsl.sh` | Builds, proves and runs it as an unprivileged user with the Windows drives hidden |
 
 ## Who wrote it
 
